@@ -1,10 +1,9 @@
-```html
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>StarStriker — Shoot ’em up (HTML5/Canvas)</title>
+<title>Nebula Strike — Shoot ’em up (HTML5/Canvas)</title>
 <style>
   :root{
     --hud-bg: rgba(10,12,18,.6);
@@ -55,7 +54,7 @@
   .badge{font-size:12px; padding:4px 8px; border-radius:999px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12)}
   /* Mobile controls */
   .controls{position:fixed; inset:0; pointer-events:none}
-  .stickZone{position:absolute; left:16px; bottom:calc(16px + var(--vvb,0px)); width:45vw; max-width:320px; height:45vw; max-height:320px; pointer-events:auto}
+  .stickZone{position:absolute; left:16px; bottom:calc(16px + var(--vvb,0px)); width:45vw; max-width:320px; height:45vw; max-height:320px; pointer-events:auto; touch-action:none}
   .stickBase,.stickThumb{
     position:absolute; border-radius:50%; transform:translate(-50%,-50%); left:90px; top:90px;
   }
@@ -97,7 +96,7 @@
 </div>
 
 <div class="overlay show" id="screenStart">
-  <h1>STARSTRIKER</h1>
+  <h1>NEBULA STRIKE</h1>
   <div class="badge">HTML5 / Canvas / WebAudio</div>
   <p>Desvie pelos céus, colete aprimoramentos e enfrente o chefe estelar. PC: WASD/setas, Espaço para atirar, Shift/E para Ultimate, P pausa. Mobile: joystick e FIRE.</p>
   <div class="row">
@@ -147,6 +146,7 @@ let quality = 'high'; // 'high'|'med'|'low'
 let bg=null, starsA=[], starsB=[], starsC=[], nebulas=[], planet=null;
 let inputs = {up:false,down:false,left:false,right:false,fire:false,ult:false};
 let keysDown = {};
+let joyDir = {up:false,down:false,left:false,right:false}; // joystick state
 let player, bullets=[], ebullets=[], enemies=[], particles=[], items=[], flashes=[];
 let score=0, stage=1, lives=3, boss=null, bossSpawned=false, spawnTimer=0, fireCd=0, enemySpawnAcc=0;
 let ultCharge=0, ultCount=0, masterShake=0, engineTrail=[], maxTrail=24, shield=0;
@@ -400,7 +400,6 @@ function fire(){
 function enemyFire(e){
   const rate = quality==='low'? 0.6 : 1;
   if(e.boss){
-    // handled in step patterns
     return;
   }
   if(!e.shooter) return;
@@ -412,12 +411,10 @@ function enemyFire(e){
 function useUltimate(){
   if(ultCount<=0) return false;
   ultCount--; ultCharge=0;
-  // Big flash + wipe screen of enemies/bullets, damage boss
   flashes.push({t:0, d:.5});
   enemies.length=0; ebullets.length=0;
-  if(boss) boss.hp -= 220; // chunk damage
+  if(boss) boss.hp -= 220;
   sfx('ult');
-  // particles for flair
   for(let i=0;i<(quality==='low'? 40: 110); i++){
     particles.push({x:player.x, y:player.y, vx:(rand()-.5)*700, vy:(rand()-.5)*700, a:1, r:2+rand()*3, c: i%2? '#9ff':'#f8a', t:0});
   }
@@ -608,7 +605,7 @@ function step(dt){
     const f=flashes[i]; f.t+=dt; if(f.t>f.d) flashes.splice(i,1);
   }
 
-  // HP drain if hit recently visual, and ult charge passively
+  // Passive ultimate charge
   ultCharge = clamp(ultCharge + dt*12, 0, 100);
   if(ultCharge>=100 && ultCount<3){ ultCharge=0; ultCount++; }
 
@@ -656,11 +653,9 @@ function draw(){
   // Boss
   const prevBossT = boss? boss.t: null;
   if(boss) drawBoss(boss);
-  // Assert later in sanity tests that draw() did not change boss.t
 
   // Player
   if(player){
-    // blink if invulnerable
     if(player.inv>0){
       if(((time*0.02)|0)%2===0) drawShip(player);
     }else{
@@ -718,13 +713,12 @@ function resize(){
   cnv.width = (W=vw)*DPR; cnv.height=(H=vh)*DPR;
   cnv.style.width = vw+'px'; cnv.style.height = vh+'px';
   buildBackground();
-  // Push mobile controls above visual viewport bottom
   const vvb = window.visualViewport? Math.max(0, window.visualViewport.height - vh) : 0;
   document.documentElement.style.setProperty('--vvb', vvb+'px');
 }
 
 /** =========================
- *  Input (Keyboard / Mobile)
+ *  Input (Keyboard / Mobile)  — FIX joystick + keyboard merge
  *  ========================= */
 window.addEventListener('keydown', (e)=>{
   keysDown[e.code]=true;
@@ -732,50 +726,69 @@ window.addEventListener('keydown', (e)=>{
   if(e.code==='KeyP') { e.preventDefault(); togglePause(); }
   if(e.code==='Space'){ inputs.fire=true; e.preventDefault(); }
   if(e.code==='ShiftLeft'||e.code==='KeyE'){ inputs.ult=true; e.preventDefault(); }
-});
+}, {passive:false});
 window.addEventListener('keyup', (e)=>{
   keysDown[e.code]=false;
   if(e.code==='Space'){ inputs.fire=false; }
-});
+}, {passive:false});
+
 function pollKeys(){
-  inputs.up   = !!(keysDown['KeyW']||keysDown['ArrowUp']);
-  inputs.down = !!(keysDown['KeyS']||keysDown['ArrowDown']);
-  inputs.left = !!(keysDown['KeyA']||keysDown['ArrowLeft']);
-  inputs.right= !!(keysDown['KeyD']||keysDown['ArrowRight']);
+  // Keyboard state
+  const up   = !!(keysDown['KeyW']||keysDown['ArrowUp']);
+  const down = !!(keysDown['KeyS']||keysDown['ArrowDown']);
+  const left = !!(keysDown['KeyA']||keysDown['ArrowLeft']);
+  const right= !!(keysDown['KeyD']||keysDown['ArrowRight']);
+
+  // Merge with joystick (OR), without overwriting joystick when active
+  inputs.up    = up    || joyDir.up;
+  inputs.down  = down  || joyDir.down;
+  inputs.left  = left  || joyDir.left;
+  inputs.right = right || joyDir.right;
 }
 
+/* Joystick */
 const fireBtn = E('fireBtn');
 const stickZone = E('stick'); const stickBase=E('stickBase'); const stickThumb=E('stickThumb');
-let stickActive=false, stickCX=90, stickCY=90, stickX=90, stickY=90;
-function setStick(e,active){
+let stickActive=false, stickCX=90, stickCY=90;
+function setStick(active){
   stickActive=active;
-  if(!active){ inputs.left=inputs.right=inputs.up=inputs.down=false; stickThumb.style.left=stickCX+'px'; stickThumb.style.top=stickCY+'px'; return; }
+  if(!active){
+    joyDir={up:false,down:false,left:false,right:false};
+    stickThumb.style.left=stickCX+'px';
+    stickThumb.style.top =stickCY+'px';
+  }
 }
 function stickFromEvent(ev){
   const r = stickZone.getBoundingClientRect();
-  const x = (ev.touches? ev.touches[0].clientX : ev.clientX) - r.left;
-  const y = (ev.touches? ev.touches[0].clientY : ev.clientY) - r.top;
+  const touch = ev.touches? ev.touches[0] : ev;
+  const x = touch.clientX - r.left;
+  const y = touch.clientY - r.top;
   const cx = stickCX, cy = stickCY;
   let dx = x-cx, dy=y-cy;
   const mag = Math.hypot(dx,dy); const maxR=60;
   if(mag>maxR){ dx=dx/mag*maxR; dy=dy/mag*maxR; }
   stickThumb.style.left = (cx+dx)+'px';
   stickThumb.style.top  = (cy+dy)+'px';
-  // Map to inputs with deadzone
+  // Map to directional booleans with deadzone and also allow diagonals
   const dead=8;
-  inputs.left = dx<-dead; inputs.right = dx>dead;
-  inputs.up = dy<-dead; inputs.down = dy>dead;
+  joyDir.left  = dx<-dead;
+  joyDir.right = dx> dead;
+  joyDir.up    = dy<-dead;
+  joyDir.down  = dy> dead;
 }
-['pointerdown','touchstart'].forEach(ev=>{
-  stickZone.addEventListener(ev, e=>{ ensureAudio(); setStick(e,true); stickFromEvent(e); });
-  fireBtn.addEventListener(ev, e=>{ ensureAudio(); inputs.fire=true; e.preventDefault(); });
+/* Unlock audio hint on first input */
+function unlockAudioHint(){ ensureAudio(); E('hint').style.display='none'; }
+
+['pointerdown','touchstart'].forEach(type=>{
+  stickZone.addEventListener(type, e=>{ e.preventDefault(); unlockAudioHint(); setStick(true); stickFromEvent(e); }, {passive:false});
+  fireBtn.addEventListener(type, e=>{ e.preventDefault(); unlockAudioHint(); inputs.fire=true; }, {passive:false});
 });
-['pointermove','touchmove'].forEach(ev=>{
-  stickZone.addEventListener(ev, e=>{ if(stickActive){ stickFromEvent(e); e.preventDefault(); } });
+['pointermove','touchmove'].forEach(type=>{
+  stickZone.addEventListener(type, e=>{ if(stickActive){ e.preventDefault(); stickFromEvent(e); } }, {passive:false});
 });
-['pointerup','pointercancel','touchend','touchcancel'].forEach(ev=>{
-  stickZone.addEventListener(ev, e=>{ setStick(e,false); });
-  fireBtn.addEventListener(ev, e=>{ inputs.fire=false; });
+['pointerup','pointercancel','touchend','touchcancel'].forEach(type=>{
+  stickZone.addEventListener(type, e=>{ e.preventDefault(); setStick(false); }, {passive:false});
+  fireBtn.addEventListener(type, e=>{ e.preventDefault(); inputs.fire=false; }, {passive:false});
 });
 
 /** =========================
@@ -868,14 +881,13 @@ setTimeout(runSanityTests, 50);
  *  ========================= */
 document.addEventListener('keydown', (e)=>{
   if(e.code==='Enter' && !started){ startGame(); }
-});
+}, {passive:false});
 
 /** =========================
  *  Accessibility: click anywhere to unlock audio
  *  ========================= */
-window.addEventListener('pointerdown', ()=>{ ensureAudio(); E('hint').style.display='none'; }, {once:false});
-window.addEventListener('keydown', ()=>{ ensureAudio(); E('hint').style.display='none'; });
+window.addEventListener('pointerdown', ()=>{ ensureAudio(); E('hint').style.display='none'; }, {once:false, passive:true});
+window.addEventListener('keydown', ()=>{ ensureAudio(); E('hint').style.display='none'; }, {passive:true});
 </script>
 </body>
 </html>
-```
